@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TennisRating — приглашение</title>
+<style>
+  :root { --bg:#10141d; --card:#1a202e; --fg:#e8e8e8; --muted:#a0aec0; --accent:#27ae60; --accent2:#1b365d; }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; margin:0; padding:24px 16px; min-height:100vh; }
+  main { max-width:480px; margin:0 auto; text-align:center; }
+  .logo { width:72px; height:72px; border-radius:50%; background:var(--accent2); display:flex; align-items:center; justify-content:center; margin:24px auto 12px; font-size:36px; }
+  .brand { font-weight:700; font-size:1.2rem; letter-spacing:.3px; }
+  .card { background:var(--card); border-radius:16px; padding:24px 20px; margin-top:24px; }
+  h1 { font-size:1.4rem; margin:0 0 8px; }
+  p { margin:8px 0; } .muted { color:var(--muted); font-size:.95rem; }
+  .btn { display:block; width:100%; padding:14px 16px; border-radius:12px; font-size:1rem; font-weight:700; text-decoration:none; margin-top:12px; border:none; cursor:pointer; }
+  .primary { background:var(--accent); color:#fff; }
+  .secondary { background:transparent; color:var(--fg); border:1px solid rgba(255,255,255,.2); }
+  .link { color:var(--accent); display:inline-block; margin-top:16px; }
+  footer { margin-top:32px; font-size:.85rem; color:var(--muted); }
+  footer a { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<!--
+  Страница-приглашение. Источник: этот файл (docs/go/index.html в репозитории приложения).
+  Публикуется в https://github.com/markitan1990/tennisrating-privacy (папка go/),
+  адрес: https://markitan1990.github.io/tennisrating-privacy/go/?t=<тип>&id=<id>
+  Типы: club, tournament, game, claim.
+-->
+  <div class="logo" aria-hidden="true">🎾</div>
+  <div class="brand">TennisRating</div>
+
+  <div class="card">
+    <h1 id="title">Теннисный рейтинг, матчи и турниры</h1>
+    <p id="text" class="muted">Рейтинг игроков, клубы, турниры и подтверждение счёта в одном приложении.</p>
+    <a id="open" class="btn primary" href="#" hidden>Открыть в приложении</a>
+    <a id="store" class="btn secondary" href="#">Скачать в RuStore</a>
+    <p id="hint" class="muted" hidden>Если приложение не открылось, установите его из RuStore и снова нажмите на ссылку.</p>
+    <a id="extra" class="link" href="#" hidden></a>
+  </div>
+
+  <footer><a href="../">Политика конфиденциальности</a></footer>
+</main>
+<script>
+  // Схема ссылок приложения = SUPABASE_AUTH_SCHEME из local.properties (по умолчанию com.tennisrating.app).
+  // Если схему в приложении поменяют, поменяйте и здесь.
+  var APP_SCHEME = 'com.tennisrating.app';
+  // TODO: владелец вписывает настоящую ссылку на карточку приложения после публикации в RuStore.
+  var RUSTORE_URL = 'https://www.rustore.ru/catalog/app/com.tennisrating.app';
+
+  var TEXTS = {
+    club: {
+      title: 'Приглашение в клуб',
+      text: 'Вас пригласили в теннисный клуб в TennisRating. Откройте приложение и нажмите «Вступить».'
+    },
+    tournament: {
+      title: 'Приглашение на турнир',
+      text: 'Вас пригласили на турнир в TennisRating. Откройте приложение и нажмите «Записаться».'
+    },
+    game: {
+      title: 'Ваш матч в TennisRating',
+      text: 'Откройте приложение, чтобы посмотреть результат матча и подтвердить счёт.'
+    },
+    claim: {
+      title: 'Заберите свой профиль',
+      text: 'Администратор клуба сохранил ваши матчи и рейтинг. Войдите в приложение, чтобы перенести их в свой аккаунт.'
+    }
+  };
+
+  function param(name) {
+    var m = new RegExp('[?&]' + name + '=([^&#]*)').exec(window.location.search);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  var type = (param('t') || '').toLowerCase();
+  var id = param('id') || '';
+  var valid = Object.prototype.hasOwnProperty.call(TEXTS, type) && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+
+  document.getElementById('store').href = RUSTORE_URL;
+
+  if (valid) {
+    var appUrl = APP_SCHEME + '://' + type + '/' + id;
+    document.getElementById('title').textContent = TEXTS[type].title;
+    document.getElementById('text').textContent = TEXTS[type].text;
+    document.title = 'TennisRating — ' + TEXTS[type].title.toLowerCase();
+    var open = document.getElementById('open');
+    open.href = appUrl;
+    open.hidden = false;
+    document.getElementById('hint').hidden = false;
+
+    if (type === 'tournament') {
+      var extra = document.getElementById('extra');
+      extra.href = 'tournament.html?id=' + encodeURIComponent(id);
+      extra.textContent = 'Таблицы и результаты турнира без приложения';
+      extra.hidden = false;
+    }
+
+    // Автоматическая попытка открыть приложение; если оно не установлено, остаёмся на странице
+    setTimeout(function () { window.location.href = appUrl; }, 300);
+  }
+</script>
+</body>
+</html>

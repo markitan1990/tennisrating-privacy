@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TennisRating — турнир</title>
+<style>
+  :root { --bg:#10141d; --card:#1a202e; --card2:#2d3748; --fg:#e8e8e8; --muted:#a0aec0; --accent:#27ae60; --warn:#f1c40f; --accent2:#1b365d; }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; margin:0; padding:16px 12px 48px; }
+  main { max-width:820px; margin:0 auto; }
+  header { display:flex; align-items:center; gap:10px; margin-bottom:8px; }
+  header .logo { width:36px; height:36px; border-radius:50%; background:var(--accent2); display:flex; align-items:center; justify-content:center; font-size:18px; }
+  header a { color:var(--fg); text-decoration:none; font-weight:700; }
+  h1 { font-size:1.45rem; margin:12px 0 4px; }
+  h2 { font-size:1.15rem; margin:28px 0 10px; }
+  h3 { font-size:1rem; margin:18px 0 8px; color:var(--muted); }
+  .muted { color:var(--muted); } .small { font-size:.85rem; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  .chip { background:var(--card); border-radius:999px; padding:3px 10px; font-size:.85rem; color:var(--muted); }
+  .chip.live { color:var(--accent); } .chip.soon { color:var(--warn); }
+  .card { background:var(--card); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  table { border-collapse:collapse; width:100%; font-size:.9rem; }
+  th, td { padding:6px 6px; text-align:center; white-space:nowrap; }
+  th { color:var(--muted); font-weight:600; font-size:.8rem; border-bottom:1px solid rgba(255,255,255,.1); }
+  td.name, th.name { text-align:left; white-space:normal; min-width:120px; }
+  tr + tr td { border-top:1px solid rgba(255,255,255,.05); }
+  td.pts { font-weight:700; color:var(--accent); }
+  .match { display:flex; align-items:center; gap:10px; }
+  .match .teams { flex:1; min-width:0; }
+  .match .teams div { overflow:hidden; text-overflow:ellipsis; }
+  .match .win { font-weight:700; }
+  .match .score { font-weight:700; color:var(--accent); white-space:nowrap; text-align:right; }
+  .match .meta { font-size:.8rem; color:var(--muted); }
+  .status { font-size:.75rem; color:var(--muted); }
+  .status.pending { color:var(--warn); }
+  .rounds { display:flex; gap:12px; overflow-x:auto; padding-bottom:6px; }
+  .round { min-width:220px; flex:1; }
+  .round h3 { margin-top:0; }
+  .places .card { display:flex; align-items:center; gap:12px; }
+  .place { font-weight:800; font-size:1.1rem; width:36px; text-align:center; }
+  .gold { color:#f1c40f; } .silver { color:#bdc3c7; } .bronze { color:#cd7f32; }
+  .cta { display:block; text-align:center; background:var(--accent); color:#fff; font-weight:700; padding:12px; border-radius:12px; text-decoration:none; margin-top:28px; }
+  .error { text-align:center; margin-top:48px; }
+  footer { margin-top:32px; font-size:.85rem; color:var(--muted); text-align:center; }
+  footer a { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<!--
+  Публичная страница турнира. Источник: этот файл (docs/go/tournament.html в репозитории приложения).
+  Публикуется в https://github.com/markitan1990/tennisrating-privacy (папка go/),
+  адрес: https://markitan1990.github.io/tennisrating-privacy/go/tournament.html?id=<id турнира>
+  Данные — RPC get_public_tournament(p_tournament_id uuid) returns jsonb (доступна роли anon).
+-->
+  <header><div class="logo" aria-hidden="true">🎾</div><a href="./">TennisRating</a></header>
+  <div id="app"><p class="muted">Загрузка…</p></div>
+  <footer>Точные таблицы, подтверждение счёта и рейтинг — в приложении TennisRating. <a href="../">Политика конфиденциальности</a></footer>
+</main>
+<script>
+  // Владелец вписывает значения из local.properties (SUPABASE_URL и SUPABASE_ANON_KEY).
+  // Анонимный ключ публичный по замыслу Supabase: доступ ограничивают RLS и права на функции.
+  var SUPABASE_URL = 'https://kyaymzolmhtqiluaixar.supabase.co';
+  var SUPABASE_ANON_KEY = 'sb_publishable_g7ZSACL7ZcHiZ1TcIqHGZg_oqNMBK2K';
+
+  var STATUS = { NOT_STARTED: 'Скоро старт', IN_PROGRESS: 'Идёт', COMPLETED: 'Завершён' };
+  var PARTICIPATION = { SINGLES: 'Одиночный', DOUBLES: 'Парный', MIXED: 'Микст', AMERIKANKA: 'Американка' };
+  var CATEGORY = { REGULAR: 'Обычный', MASTERS: 'Masters', GRAND_SLAM: 'Большой шлем' };
+  var STAGE = { GROUPS: 'Группы', ELIMINATION: 'Плей-офф' };
+
+  var app = document.getElementById('app');
+
+  // ---------- построение DOM без innerHTML (данные пользователей не исполняются) ----------
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = String(text);
+    return e;
+  }
+  function add(parent) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) parent.appendChild(arguments[i]); return parent; }
+
+  // ---------- форматирование ----------
+  function toMillis(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'string' && !/^\d+$/.test(v)) { var t = Date.parse(v); return isNaN(t) ? null : t; }
+    var n = Number(v);
+    return n < 100000000000 ? n * 1000 : n; // секунды → миллисекунды
+  }
+  function fmtDate(v) {
+    var ms = toMillis(v); if (ms == null) return '';
+    return new Date(ms).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function fmtDateTime(v) {
+    var ms = toMillis(v); if (ms == null) return '';
+    return new Date(ms).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function teamNames(v) { return Array.isArray(v) ? v.join(' / ') : (v || '?'); }
+  function scoreText(sets, flip) {
+    return (sets || []).map(function (s) {
+      var a = flip ? s.team2_games : s.team1_games, b = flip ? s.team1_games : s.team2_games;
+      return s.is_super_tiebreak ? '[' + a + '-' + b + ']' : a + '-' + b;
+    }).join(' ');
+  }
+
+  // Победитель как Game.winnerTeam в приложении: 1, 2 или null (ничья / нет счёта)
+  function winnerOf(g) {
+    if (g.retirement_reason === 'TEAM1_RETIRED') return 2;
+    if (g.retirement_reason === 'TEAM2_RETIRED') return 1;
+    var sets = g.sets || [];
+    if (!sets.length) return null;
+    if (g.is_timed_match) {
+      var t1 = 0, t2 = 0;
+      sets.forEach(function (s) { t1 += s.team1_games; t2 += s.team2_games; });
+      return t1 > t2 ? 1 : t2 > t1 ? 2 : null;
+    }
+    var w1 = 0, w2 = 0;
+    sets.forEach(function (s) { if (s.team1_games > s.team2_games) w1++; else if (s.team2_games > s.team1_games) w2++; });
+    return w1 > w2 ? 1 : w2 > w1 ? 2 : null;
+  }
+  function isConfirmed(g) { return g.status === 'CONFIRMED'; }
+
+  // ---------- таблица группы: 2 очка за победу, 1 за ничью по времени ----------
+  function groupTable(group, games, nameOf) {
+    var rows = {};
+    (group.entrant_ids || []).forEach(function (id) {
+      rows[id] = { id: id, name: nameOf(id), played: 0, wins: 0, losses: 0, pts: 0, sf: 0, sa: 0, gf: 0, ga: 0 };
+    });
+    games.forEach(function (g) {
+      if (!isConfirmed(g)) return;
+      var r1 = rows[g.team1_entrant_id], r2 = rows[g.team2_entrant_id];
+      if (!r1 || !r2) return;
+      r1.played++; r2.played++;
+      (g.sets || []).forEach(function (s) {
+        if (s.team1_games > s.team2_games) { r1.sf++; r2.sa++; } else if (s.team2_games > s.team1_games) { r2.sf++; r1.sa++; }
+        if (!s.is_super_tiebreak) { r1.gf += s.team1_games; r1.ga += s.team2_games; r2.gf += s.team2_games; r2.ga += s.team1_games; }
+      });
+      var w = winnerOf(g);
+      if (w === 1) { r1.wins++; r2.losses++; r1.pts += 2; }
+      else if (w === 2) { r2.wins++; r1.losses++; r2.pts += 2; }
+      else if (g.is_timed_match) { r1.pts += 1; r2.pts += 1; }
+    });
+    var list = Object.keys(rows).map(function (k) { return rows[k]; });
+    list.sort(function (a, b) {
+      return (b.pts - a.pts) || ((b.sf - b.sa) - (a.sf - a.sa)) || ((b.gf - b.ga) - (a.gf - a.ga)) || a.name.localeCompare(b.name, 'ru');
+    });
+    var table = el('table');
+    var head = el('tr');
+    ['#', 'Участник', 'И', 'В', 'П', 'Сеты', 'Геймы', 'Очки'].forEach(function (h, i) { add(head, el('th', i === 1 ? 'name' : '', h)); });
+    add(table, head);
+    list.forEach(function (r, i) {
+      var tr = el('tr');
+      add(tr, el('td', '', i + 1), el('td', 'name', r.name), el('td', '', r.played), el('td', '', r.wins), el('td', '', r.losses),
+        el('td', '', r.sf + ':' + r.sa), el('td', '', r.gf + ':' + r.ga), el('td', 'pts', r.pts));
+      add(table, tr);
+    });
+    return add(el('div', 'card scroll'), table, el('p', 'muted small', 'Упрощённая сортировка, точный порядок — в приложении'));
+  }
+
+  // ---------- матч ----------
+  function matchCard(g, nameOf) {
+    var n1 = g.team1_names ? teamNames(g.team1_names) : nameOf(g.team1_entrant_id);
+    var n2 = g.team2_names ? teamNames(g.team2_names) : nameOf(g.team2_entrant_id);
+    var retired = !!g.retirement_reason && g.retirement_reason !== 'NONE';
+    var w = ((g.sets && g.sets.length) || retired) ? winnerOf(g) : null;
+    var teams = add(el('div', 'teams'), el('div', w === 1 ? 'win' : '', n1), el('div', w === 2 ? 'win' : '', n2));
+    var meta = [fmtDateTime(g.scheduled_at), g.court_name].filter(Boolean).join(' · ');
+    if (meta) add(teams, el('div', 'meta', meta));
+    var right = el('div', 'score');
+    if (g.sets && g.sets.length) {
+      right.textContent = scoreText(g.sets) + (retired ? ' (отказ)' : '');
+      if (!isConfirmed(g)) add(right, el('div', 'status pending', g.status === 'DISPUTED' ? 'оспорен' : 'ждёт подтверждения'));
+    } else {
+      add(right, el('div', 'status', 'не сыгран'));
+    }
+    return add(el('div', 'card match'), teams, right);
+  }
+
+  // ---------- сетка плей-офф по раундам ----------
+  function roundName(round, maxRound, thirdPlace) {
+    if (thirdPlace) return 'Матч за 3-е место';
+    var left = maxRound - round;
+    if (left === 0) return 'Финал';
+    if (left === 1) return 'Полуфинал';
+    return '1/' + Math.pow(2, left) + ' финала';
+  }
+  function bracketView(bracket, games, nameOf) {
+    var byMatch = {};
+    games.forEach(function (g) { if (g.bracket_match_id) byMatch[g.bracket_match_id] = g; });
+    var maxRound = 0;
+    bracket.forEach(function (b) { if (b.round > maxRound) maxRound = b.round; });
+    var rounds = {};
+    bracket.forEach(function (b) {
+      var key = b.is_third_place ? 'third' : String(b.round);
+      (rounds[key] = rounds[key] || []).push(b);
+    });
+    var keys = Object.keys(rounds).filter(function (k) { return k !== 'third'; }).sort(function (a, b) { return a - b; });
+    if (rounds.third) keys.push('third');
+    var wrap = el('div', 'rounds');
+    keys.forEach(function (k) {
+      var col = add(el('div', 'round'), el('h3', '', roundName(Number(k), maxRound, k === 'third')));
+      rounds[k].sort(function (a, b) { return a.position - b.position; }).forEach(function (b) {
+        var g = byMatch[b.id];
+        if (g) { add(col, matchCard(g, nameOf)); return; }
+        var empty = { team1_entrant_id: b.slot_a, team2_entrant_id: b.slot_b, sets: [] };
+        add(col, matchCard(empty, function (id) { return id ? nameOf(id) : '—'; }));
+      });
+      add(wrap, col);
+    });
+    return wrap;
+  }
+
+  // ---------- страница ----------
+  function render(data) {
+    var t = data.tournament || {};
+    var entrants = {};
+    (data.entrants || []).forEach(function (e) { entrants[e.id] = e.name; });
+    var nameOf = function (id) { return entrants[id] || '?'; };
+    var games = data.games || [];
+    var stages = (data.stages || []).slice().sort(function (a, b) { return a.order - b.order; });
+
+    document.title = 'TennisRating — ' + (t.name || 'турнир');
+    app.textContent = '';
+    add(app, el('h1', '', t.name || 'Турнир'));
+    var club = [t.club_name, t.club_city].filter(Boolean).join(', ');
+    if (club) add(app, el('div', 'muted', club));
+    var dates = [fmtDate(t.start_date), fmtDate(t.end_date)].filter(Boolean).join(' — ');
+    var chips = el('div', 'chips');
+    if (t.status) add(chips, el('span', 'chip' + (t.status === 'IN_PROGRESS' ? ' live' : t.status === 'NOT_STARTED' ? ' soon' : ''), STATUS[t.status] || t.status));
+    if (dates) add(chips, el('span', 'chip', dates));
+    if (t.participation_type) add(chips, el('span', 'chip', PARTICIPATION[t.participation_type] || t.participation_type));
+    if (t.category && t.category !== 'REGULAR') add(chips, el('span', 'chip', CATEGORY[t.category] || t.category));
+    if (stages.length) add(chips, el('span', 'chip', stages.map(function (s) { return STAGE[s.type] || s.type; }).join(' → ')));
+    add(app, chips);
+
+    // Итоги
+    var results = (data.results || []).slice().sort(function (a, b) { return a.rank - b.rank; });
+    if (results.length) {
+      add(app, el('h2', '', 'Итоговые места'));
+      var places = el('div', 'places');
+      results.forEach(function (r) {
+        var cls = r.rank === 1 ? 'gold' : r.rank === 2 ? 'silver' : r.rank === 3 ? 'bronze' : '';
+        var row = add(el('div', 'card'), el('div', 'place ' + cls, r.rank), add(el('div', ''), el('div', '', nameOf(r.entrant_id))));
+        if (r.points != null) add(row.lastChild, el('div', 'muted small', 'Очки: ' + r.points));
+        add(places, row);
+      });
+      add(app, places);
+    }
+
+    // Группы: таблица и матчи
+    var groups = data.groups || [];
+    groups.forEach(function (gr) {
+      var gGames = games.filter(function (g) { return g.group_id === gr.id; });
+      add(app, el('h2', '', gr.name || 'Группа'));
+      add(app, groupTable(gr, gGames, nameOf));
+      if (gGames.length) {
+        add(app, el('h3', '', 'Матчи'));
+        gGames.forEach(function (g) { add(app, matchCard(g, nameOf)); });
+      }
+    });
+
+    // Плей-офф
+    var bracket = data.bracket || [];
+    if (bracket.length) {
+      add(app, el('h2', '', 'Сетка плей-офф'));
+      add(app, bracketView(bracket, games, nameOf));
+    }
+
+    // Матчи вне групп и сетки (например, американка)
+    var other = games.filter(function (g) { return !g.group_id && !g.bracket_match_id; });
+    if (other.length) {
+      add(app, el('h2', '', 'Матчи'));
+      other.forEach(function (g) { add(app, matchCard(g, nameOf)); });
+    }
+
+    if (!groups.length && !bracket.length && !games.length && !results.length) {
+      var list = (data.entrants || []).map(function (e) { return e.name; });
+      add(app, el('h2', '', 'Участники'));
+      add(app, list.length ? add(el('div', 'card'), el('div', '', list.join(', '))) : el('p', 'muted', 'Пока никто не записался.'));
+    }
+
+    var open = el('a', 'cta', 'Открыть турнир в приложении');
+    open.href = './?t=tournament&id=' + encodeURIComponent(tournamentId);
+    add(app, open);
+  }
+
+  function showError(text) {
+    app.textContent = '';
+    add(app, add(el('div', 'error'), el('h1', '', 'Не удалось открыть турнир'), el('p', 'muted', text)));
+  }
+
+  var m = /[?&]id=([^&#]*)/.exec(window.location.search);
+  var tournamentId = m ? decodeURIComponent(m[1]) : '';
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(tournamentId)) {
+    showError('В ссылке нет идентификатора турнира.');
+  } else {
+    fetch(SUPABASE_URL + '/rest/v1/rpc/get_public_tournament', {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_tournament_id: tournamentId })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      if (!data || !data.tournament) showError('Турнир не найден или удалён.');
+      else render(data);
+    }).catch(function () {
+      showError('Проверьте подключение к интернету и обновите страницу.');
+    });
+  }
+</script>
+</body>
+</html>
